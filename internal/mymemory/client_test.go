@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"janus/internal/config"
 )
 
 func TestTranslate(t *testing.T) {
@@ -18,7 +20,7 @@ func TestTranslate(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	c, err := New(ts.Client(), ts.URL)
+	c, err := New(ts.Client(), config.MyMemory{BaseURL: ts.URL})
 	if err != nil {
 		t.Fatal(err)
 	}

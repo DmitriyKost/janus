@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
+	"janus/internal/config"
+	"janus/internal/lara"
 	"janus/internal/mymemory"
 	"janus/internal/translate"
 	"net/http"
@@ -13,13 +16,22 @@ import (
 	"unicode"
 )
 
+const defaultProvider = "lara"
+
 func main() {
-	text, err := parseArgs()
+	def := defaultProvider
+	if env := os.Getenv("JANUS_PROVIDER"); env != "" {
+		def = env
+	}
+	providerName := flag.String("provider", def, "translator: lara|mymemory")
+	flag.Parse()
+
+	text, err := parseArgs(flag.Args())
 	if err != nil {
 		fail(err)
 	}
 
-	mm, err := mymemory.New(&http.Client{}, "https://api.mymemory.translated.net/get")
+	t, err := newTranslator(*providerName)
 	if err != nil {
 		fail(err)
 	}
@@ -27,7 +39,7 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second*2)
 	defer cancel()
 
-	translation, err := run(ctx, mm, text)
+	translation, err := run(ctx, t, text)
 	if err != nil {
 		fail(err)
 	}
@@ -35,14 +47,11 @@ func main() {
 	fmt.Println(translation)
 }
 
-func parseArgs() (string, error) {
-	if len(os.Args) < 2 {
+func parseArgs(args []string) (string, error) {
+	if len(args) == 0 {
 		return "", errors.New("no arguments passed")
 	}
-
-	text := os.Args[1:]
-
-	return strings.TrimSpace(strings.Join(text, " ")), nil
+	return strings.TrimSpace(strings.Join(args, " ")), nil
 }
 
 func pickLangPair(text string) (src, dst string, err error) {
@@ -57,6 +66,25 @@ func pickLangPair(text string) (src, dst string, err error) {
 	}
 
 	return "", "", errors.New("failed to determine language pair")
+}
+
+func newTranslator(name string) (translate.Translator, error) {
+	switch name {
+	case "lara":
+		conf, err := config.LoadLara()
+		if err != nil {
+			return nil, err
+		}
+		return lara.New(conf), nil
+	case "mymemory":
+		conf, err := config.LoadMyMemory()
+		if err != nil {
+			return nil, err
+		}
+		return mymemory.New(&http.Client{}, conf)
+	default:
+		return nil, fmt.Errorf("unknown provider %q (want: lara, mymemory)", name)
+	}
 }
 
 func run(ctx context.Context, t translate.Translator, text string) (string, error) {
